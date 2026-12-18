@@ -16,8 +16,10 @@ public struct FixedStep: Sendable {
 
     /// Feeds one frame's elapsed time and returns how many simulation steps to run now.
     public mutating func advance(by elapsed: TimeInterval) -> Int {
-        // Clamp: after a pause or a hitch, skip time instead of running a burst of catch-up steps.
-        accumulator += min(max(elapsed, 0), maxFrame)
+        // A frame longer than maxFrame is a pause (backgrounded app, debugger): drop it, so the game
+        // resumes where it stopped instead of jumping ahead with a burst of catch-up steps.
+        guard elapsed > 0, elapsed <= maxFrame else { return 0 }
+        accumulator += elapsed
         // Small epsilon: 1/60 s of frame time must give exactly one 1/60 s step despite float rounding.
         let steps = Int(accumulator / step + 1e-9)
         accumulator = max(accumulator - Double(steps) * step, 0)

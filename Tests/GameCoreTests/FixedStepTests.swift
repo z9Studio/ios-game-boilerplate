@@ -15,9 +15,15 @@ struct FixedStepTests {
         #expect(steps.allSatisfy { $0 <= 1 })
     }
 
-    @Test func longPauseIsClampedInsteadOfCatchingUp() {
+    @Test func longPauseIsDroppedInsteadOfCatchingUp() {
         var clock = FixedStep(hz: 60, maxFrame: 0.25)
-        #expect(clock.advance(by: 10) == 15)
+        #expect(clock.advance(by: 10) == 0)
+        #expect(clock.advance(by: 1.0 / 60) == 1)
+    }
+
+    @Test func hitchUnderMaxFrameCatchesUp() {
+        var clock = FixedStep(hz: 60, maxFrame: 0.25)
+        #expect(clock.advance(by: 0.1) == 6)
     }
 
     @Test func negativeTimeIsIgnored() {

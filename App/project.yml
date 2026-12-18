@@ -44,7 +44,9 @@ targets:
         CFBundleDisplayName: Game
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        # Same black as GameScene, so launch does not flash white.
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         UIRequiresFullScreen: true
         UIStatusBarHidden: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
