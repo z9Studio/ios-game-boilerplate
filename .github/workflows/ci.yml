@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-26 # Xcode 26: App Store uploads require the iOS 26 SDK
+    steps:
+      - uses: actions/checkout@v7
+      - name: Lint
+        run: swift format lint --recursive --strict Package.swift Sources Tests App/Sources
+      - name: Test GameCore
+        run: swift test
+      - name: Generate Xcode project
+        run: brew install xcodegen && xcodegen generate --spec App/project.yml
+      - name: Build app (simulator, unsigned)
+        run: >
+          xcodebuild build -quiet -project App/Game.xcodeproj -scheme Game
+          -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+
+  # Tag v1.2.3 -> archive, sign and upload to TestFlight. Build number = workflow run number.
+  testflight:
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-26
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check secrets
+        run: |
+          for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8_BASE64; do
+            [ -n "${!name}" ] || { echo "::error::Missing secret $name. See README > Release."; exit 1; }
+          done
+          echo "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+      - name: Generate Xcode project
+        run: brew install xcodegen && xcodegen generate --spec App/project.yml
+      - name: Archive
+        run: >
+          xcodebuild archive -quiet -project App/Game.xcodeproj -scheme Game
+          -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Game.xcarchive"
+          -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8"
+          -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          MARKETING_VERSION="${GITHUB_REF_NAME#v}" CURRENT_PROJECT_VERSION="${{ github.run_number }}"
+      - name: Upload to TestFlight
+        run: >
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Game.xcarchive"
+          -exportOptionsPlist App/ExportOptions.plist -exportPath "$RUNNER_TEMP/export"
+          -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8"
+          -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+      - name: Remove API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
